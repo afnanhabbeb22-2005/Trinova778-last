@@ -1,6 +1,6 @@
 // API Service configuration
 const API_CONFIG = {
-  baseURL: "<BACKEND_URL>", // Configure the relevant backend url
+  baseURL: "http://localhost:8080", // Configure the relevant backend url
   headers: {
   "Content-Type": "application/json",
   },
@@ -160,16 +160,19 @@ class ApiService {
           const newlineIndex = buffer.indexOf("\n");
           if (newlineIndex === -1) break;
 
-          const chunk = buffer.slice(0, newlineIndex);
+          const chunk = buffer.slice(0, newlineIndex).trim();
           buffer = buffer.slice(newlineIndex + 1);
 
-          if (chunk.trim() && onChunk) {
+          if (chunk && onChunk) {
             try {
-              const data = chunk.slice(6);
-              const jsonData = JSON.parse(data);
-              await onChunk(jsonData);
+              if (chunk.startsWith("data:")) {
+                const data = chunk.slice(5).trim();
+                if (data === "[DONE]") return { success: true };
+                const jsonData = JSON.parse(data);
+                await onChunk(jsonData);
+              }
             } catch (e) {
-              console.warn("Error parsing chunk:", e);
+              console.warn("Error parsing chunk:", chunk, e);
             }
           }
         }

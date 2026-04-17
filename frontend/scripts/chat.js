@@ -105,6 +105,16 @@ function updateActiveSession(id) {
 }
 
 function renderEvents(events) {
+  if (!events || events.length === 0) {
+    messagesEl.innerHTML = `
+      <div class="ai-welcome">
+        <img src="https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&q=80&w=800" alt="AI Assistant">
+        <h2>Hi, I'm your AI Assistant</h2>
+        <p>Ask me anything about your inventory or use the microphone to speak.</p>
+      </div>
+    `;
+    return;
+  }
   for (let i = 0; i < events.length; i++) {
     if (events[i].content) {
       appendMessage(events[i].content, events[i].content.role);
@@ -114,7 +124,12 @@ function renderEvents(events) {
 
 // Helpers
 function appendMessage(content, who = "model") {
+  const welcome = messagesEl.querySelector('.ai-welcome');
+  if (welcome) welcome.remove();
+
   const el = document.createElement("div");
+  let spokenText = "";
+
   if (content.parts) {
     for (let i = 0; i < content.parts.length; i++) {
       const part = content.parts[i];
@@ -125,6 +140,7 @@ function appendMessage(content, who = "model") {
         el.className = `message ${who}`;
         if (part.text) {
           el.innerHTML = marked.parse(part.text);
+          spokenText += part.text + " ";
         }
         if (part.functionCall) {
           el.classList.add("function");
@@ -141,6 +157,12 @@ function appendMessage(content, who = "model") {
   }
   messagesEl.appendChild(el);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+
+  // Speak AI response if not user and not a function call
+  if (who === "model" && spokenText.trim() && isVoiceMode) {
+    speakText(spokenText);
+  }
+
   return el;
 }
 
@@ -288,3 +310,91 @@ form.addEventListener("submit", async (e) => {
   input.value = "";
   await sendMessage(text, currentFile);
 });
+
+// --- AI Voice Assistant Features ---
+let isVoiceMode = false;
+const micBtn = document.getElementById("mic-btn");
+
+// Text-to-Speech (TTS)
+function speakText(text) {
+  if (!('speechSynthesis' in window)) return;
+  // Remove markdown characters for speech
+  const cleanText = text.replace(/[*_#`~]/g, '');
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  utterance.lang = 'en-US';
+  utterance.rate = 1.0;
+  window.speechSynthesis.speak(utterance);
+}
+
+// Speech-to-Text (STT)
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.lang = 'en-US';
+
+  recognition.onstart = () => {
+    isVoiceMode = true;
+    micBtn.classList.add("recording");
+    input.placeholder = "Listening...";
+    // Stop any current speech
+    window.speechSynthesis.cancel();
+  };
+
+  recognition.onresult = async (event) => {
+    const transcript = event.results[0][0].transcript;
+    input.value = transcript;
+    
+    // Automatically send message after speech recognition
+    const text = input.value.trim();
+    input.value = "";
+    await sendMessage(text, currentFile);
+  };
+
+  recognition.onerror = (event) => {
+    console.error("Speech recognition error:", event.error);
+    stopRecording();
+    
+    // Provide helpful feedback to the user
+    if (event.error === 'network') {
+      alert("Network error during speech recognition. This feature may not work on a local HTTP connection without HTTPS, or you may be offline. Try typing your message instead.");
+    } else if (event.error === 'not-allowed') {
+      alert("Microphone access was denied. Please allow microphone access to use voice commands.");
+    } else {
+      input.placeholder = "Speech error. Try typing...";
+      setTimeout(() => {
+        if (!micBtn.classList.contains("recording")) {
+           input.placeholder = "Type your message...";
+        }
+      }, 3000);
+    }
+  };
+
+  recognition.onend = () => {
+    stopRecording();
+  };
+} else {
+  if (micBtn) micBtn.style.display = "none";
+  console.warn("Speech Recognition API not supported in this browser.");
+}
+
+function toggleRecording() {
+  if (!recognition) return;
+  if (micBtn.classList.contains("recording")) {
+    recognition.stop();
+  } else {
+    recognition.start();
+  }
+}
+
+function stopRecording() {
+  if (micBtn) micBtn.classList.remove("recording");
+  input.placeholder = "Type your message...";
+}
+
+if (micBtn) {
+  micBtn.addEventListener("click", toggleRecording);
+}
